@@ -49,7 +49,7 @@ jobs:
               --min-instances 0 --max-instances 1 \
               --allow-unauthenticated \
               --update-env-vars MEME_PRODUCT=api,REMOTE_PROVIDER=vertex \
-              --service-account meme-runtime@cs553-cs4-516305.iam.gserviceaccount.com \              
+              --service-account meme-runtime@cs553-cs4-516305.iam.gserviceaccount.com \
               --quiet && exit 0
             echo "Attempt $attempt failed, retrying in 60s"
             sleep 60
