@@ -3,10 +3,10 @@
 This module *is* Deliverable 6. All failover logic lives here and nowhere else,
 so the behaviour has exactly one place to be read, tested, and demonstrated.
 """
-
+import os
 import time
 
-from . import local_llm, metrics, remote_llm
+from . import local_llm, metrics, remote_llm, vertex_llm
 
 AUTO_MODE = "Auto (remote, fail over to local)"
 REMOTE_ONLY_MODE = "Remote only"
@@ -15,7 +15,14 @@ MODES = [AUTO_MODE, REMOTE_ONLY_MODE, LOCAL_ONLY_MODE]
 
 REMOTE_LABEL = f"Remote API path: BLIP + {remote_llm.DEFAULT_MODEL}"
 LOCAL_LABEL = f"Local path: BLIP + {local_llm.MODEL_ID}"
+VERTEX_LABEL = f"Remote API path: BLIP + Vertex AI {vertex_llm.DEFAULT_MODEL}"
 
+
+def _remote_provider():
+    """Pick the remote LLM host: REMOTE_PROVIDER=vertex, else Hugging Face."""
+    if os.environ.get("REMOTE_PROVIDER", "hf").lower() == "vertex":
+        return vertex_llm, VERTEX_LABEL
+    return remote_llm, REMOTE_LABEL
 
 def _result(captions, source, start, note=""):
     """Shape every return value identically so the UI has one contract."""
@@ -63,20 +70,21 @@ def make_captions(
             "Local-only mode selected. No API call was made.",
         )
 
+    provider, remote_label = _remote_provider()
     attempt = time.perf_counter()
     try:
-        print("[MODE] api")
-        captions = remote_llm.generate_captions(
+        print(f"[MODE] api ({provider.__name__})")
+        captions = provider.generate_captions(
             scene, style, n, temperature, topic=topic, token=token
         )
         elapsed = time.perf_counter() - attempt
         metrics.observe_caption("remote", "ok", elapsed, len(captions))
-        return _result(captions, REMOTE_LABEL, start)
+        return _result(captions, remote_label, start)
     except remote_llm.RemoteCaptionError as exc:
         metrics.observe_caption("remote", "error", time.perf_counter() - attempt, 0)
         if mode == REMOTE_ONLY_MODE:
             return _result(
-                [], REMOTE_LABEL, start,
+                [], remote_label, start,
                 f"Remote call failed and failover is disabled. {exc}",
             )
         metrics.FAILOVERS.inc()
