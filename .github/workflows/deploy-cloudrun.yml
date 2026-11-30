@@ -1,0 +1,62 @@
+name: Deploy to Cloud Run
+
+on:
+  push:
+    branches: [casestudy4]
+  workflow_dispatch:
+
+env:
+  IMAGE: docker.io/${{ vars.DOCKERHUB_USERNAME }}/meme-creator
+  SERVICE: meme-creator-api
+  REGION: us-east1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:cs4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy (retries while Docker Hub reaches Google's mirror)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            gcloud run deploy "$SERVICE" \
+              --image "$IMAGE:${{ github.sha }}" \
+              --region "$REGION" \
+              --port 7860 --memory 4Gi --cpu 1 \
+              --min-instances 0 --max-instances 1 \
+              --allow-unauthenticated \
+              --update-env-vars MEME_PRODUCT=api \
+              --quiet && exit 0
+            echo "Attempt $attempt failed, retrying in 60s"
+            sleep 60
+          done
+          exit 1
+
+      - name: Show URL
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+          echo "Deployed to $URL"
+          echo "### Deployed to $URL" >> "$GITHUB_STEP_SUMMARY"
